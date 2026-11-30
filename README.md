@@ -65,7 +65,7 @@ You need:
 - Julia 1.10 or newer.
 - One or more local Foldseek databases --> path save in `FOLDSEEK_DB_PATH` 
 - A folder containing PDB or mmCIF files used as input for AF2 predictions --> path save in `PDB_DB`.
-- SIFTS mapping files --> path save in `SIFTS_DB`, or network access so the package can download them automatically.
+- SIFTS mapping files, or network access so the package can download them --> path save in `SIFTS_DB`.
 
 ## What It Does
 
