@@ -3,7 +3,17 @@ using TestItems
 @testitem "Foldseek execution against generated database" begin
     import DataFrames
     import Foldseek_jll
+    import MIToS
     import Printf
+
+    # Foldseek's log lists each internal step with its full command line. The prefilter step
+    # is the one that loads the target database, so check the flag there, not only in the
+    # top-level `search` parameters, which echo whatever was passed.
+    prefilter_lines(log) =
+        filter(line -> occursin(r"^(ungapped)?prefilter ", line), split(log, '\n'))
+    passes_load_mode(log, mode) =
+        !isempty(prefilter_lines(log)) &&
+        all(line -> occursin("--db-load-mode $mode", line), prefilter_lines(log))
 
     function write_test_pdb(path)
         residues = [
@@ -103,13 +113,45 @@ using TestItems
             db_path;
             out_folder = memflags_dir,
             db_load_mode = 1,
-            split_memory_limit = 1,
         )
         @test length(memflags_output) == 1
         @test isfile(memflags_output[1].table_file)
-        foldseek_params = read(joinpath(memflags_dir, "test_db_results", "output"), String)
-        @test occursin("Split memory limit", foldseek_params)
-        @test occursin("1G", foldseek_params)
+        main_log = read(joinpath(memflags_dir, "test_db_results", "output"), String)
+        @test passes_load_mode(main_log, 1)
+
+        # The search for known conformations receives `db_load_mode` too. Offline setup: the
+        # hit `1ABC.pdb_A` shares a UniProt entry with `2DEF` chain A, and both structures
+        # are already in the local PDB folder, so nothing is downloaded.
+        pdb_folder = joinpath(dir, "pdb_folder")
+        mkpath(pdb_folder)
+        residues = MIToS.PDB.read_file(query_pdb, MIToS.PDB.PDBFile)
+        for code in ("1ABC", "2DEF")
+            MIToS.PDB.write_file(
+                joinpath(pdb_folder, "$code.cif"),
+                residues,
+                MIToS.PDB.MMCIFFile,
+            )
+        end
+        mapping = DataFrames.DataFrame(
+            PDB = ["1abc", "2def"],
+            CHAIN = ["A", "A"],
+            SP_PRIMARY = ["P11111", "P11111"],
+        )
+        hits = DataFrames.DataFrame(target = ["1ABC.pdb_A"], evalue = [1e-10])
+        followup_dir = joinpath(dir, "followup")
+        mkpath(followup_dir)
+        expanded = add_known_conformations!(
+            deepcopy(hits),
+            mapping,
+            pdb_folder,
+            followup_dir,
+            query_pdb,
+            1;
+            db_load_mode = 1,
+        )
+        @test DataFrames.nrow(expanded) > DataFrames.nrow(hits)
+        followup_log = read(joinpath(followup_dir, "target_db_results", "output"), String)
+        @test passes_load_mode(followup_log, 1)
 
         cd(dir) do
             relative_output = run_foldseek(
@@ -244,12 +286,24 @@ end
         @test_throws ErrorException foldseek_search(pdb_file)
         @test_throws ErrorException foldseek_search(pdb_file; db_path = db_dir)
         @test_throws ErrorException run_foldseek(pdb_file, 1, db_dir)
-        @test_throws ArgumentError run_foldseek(
-            pdb_file,
-            1,
-            db_dir;
-            split_memory_limit = -1,
-        )
+
+        # An invalid `db_load_mode` is rejected before an existing results folder is
+        # cleared.
+        fake_db = joinpath(dir, "fake_db")
+        touch(fake_db)
+        previous = joinpath(dir, "fake_db_results", "previous_run.txt")
+        mkpath(dirname(previous))
+        write(previous, "earlier results")
+        for db in (fake_db, [fake_db]), mode in (-1, 4)
+            @test_throws ArgumentError run_foldseek(
+                pdb_file,
+                1,
+                db;
+                out_folder = dir,
+                db_load_mode = mode,
+            )
+        end
+        @test read(previous, String) == "earlier results"
     end
 
     aln = [('A', 'A'), ('C', '-'), ('G', 'G'), ('-', 'T'), ('T', 'T')]

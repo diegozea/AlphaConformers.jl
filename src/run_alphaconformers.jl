@@ -419,12 +419,10 @@ structures, and writes one output folder per template cluster.
 - `n_threads`: Number of Foldseek threads. Defaults to `Threads.nthreads()`.
 - `databases`: Foldseek database path or paths used for the search. This keyword is
   required.
-- `db_load_mode`: Foldseek `--db-load-mode` (0 auto, 1 fread, 2 mmap, 3 mmap+touch).
-  Defaults to `2` (mmap), unlike Foldseek's own default of `0` (auto), so large databases
-  are paged in on demand instead of read into RAM.
-- `split_memory_limit`: Maximum RAM per prefilter split in gigabytes (GB), forwarded to
-  Foldseek's `--split-memory-limit`. Defaults to `0`, meaning all available system memory;
-  a positive integer splits the search so it fits a memory-limited node.
+- `db_load_mode`: Foldseek `--db-load-mode` (0 auto, 1 fread, 2 mmap, 3 mmap+touch) for
+  the main search and the search for known conformations. Defaults to `2` (mmap), unlike
+  Foldseek's own default of `0` (auto), so large databases are paged in on demand instead
+  of read into RAM.
 - `evalue_cutoff`: Maximum Foldseek e-value. Set to `NaN` to keep all hits.
 - `cutoff`: RMSD cutoff used to group template structures.
 - `test_analyse`: Remove other known structures from the query UniProt entry before
@@ -453,7 +451,6 @@ function prepare_inputs(
     n_threads::Int = Threads.nthreads(),
     databases = missing,
     db_load_mode::Integer = 2,
-    split_memory_limit::Int = 0,
     evalue_cutoff::Float64 = 1e-5,
     cutoff::Float64 = 1.0,
     test_analyse::Bool = false,
@@ -506,7 +503,6 @@ function prepare_inputs(
         foldseek_db;
         out_folder = output_dir,
         db_load_mode,
-        split_memory_limit,
     )
     progress_bar(prog, "Foldseek search")
     # Init empty vector to store the table files
@@ -540,7 +536,8 @@ function prepare_inputs(
         pdb_folder,
         output_dir,
         query_struct,
-        n_threads,
+        n_threads;
+        db_load_mode,
     )
     println("Size of all target found : $(size(clean_table))")
     progress_bar(prog, "Adding known conformations")
@@ -681,9 +678,6 @@ rejected so predictor-specific inputs are not silently ignored.
 - `db_load_mode`: Foldseek `--db-load-mode` used during preparation (0 auto, 1 fread,
   2 mmap, 3 mmap+touch). Defaults to `2` (mmap), unlike Foldseek's own default of `0`
   (auto), to limit RAM use on large databases.
-- `split_memory_limit`: Maximum RAM per prefilter split in gigabytes (GB) during
-  preparation, forwarded to Foldseek's `--split-memory-limit`. Defaults to `0` (all
-  available system memory).
 - `evalue_cutoff`: Maximum Foldseek e-value used during preparation.
 - `cutoff`: RMSD cutoff used during preparation clustering.
 - `test_analyse`: Remove other known structures from the query UniProt entry before
@@ -731,7 +725,6 @@ function _alphaconformers(
     n_threads::Int = Threads.nthreads(),
     databases = missing,
     db_load_mode::Integer = 2,
-    split_memory_limit::Int = 0,
     evalue_cutoff::Float64 = 1e-5,
     cutoff::Float64 = 1.0,
     test_analyse::Bool = false,
@@ -787,7 +780,6 @@ function _alphaconformers(
             n_threads,
             databases = foldseek_db,
             db_load_mode,
-            split_memory_limit,
             evalue_cutoff,
             cutoff,
             test_analyse,

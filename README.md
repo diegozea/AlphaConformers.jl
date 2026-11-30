@@ -223,7 +223,7 @@ alphaconformers(;
 ### Foldseek Memory Options
 
 During data preparation, `alphaconformers`, `prepare_inputs`, and `run_foldseek` accept
-two optional keywords to control how much RAM Foldseek uses:
+an optional keyword to control how much RAM Foldseek uses:
 
 - `db_load_mode` (default: `2`): controls how Foldseek loads the target database
   (`0` = auto, `1` = fread, `2` = mmap, `3` = mmap+touch).
@@ -231,10 +231,6 @@ two optional keywords to control how much RAM Foldseek uses:
   (mmap) by default so large databases are read from disk only as needed instead of being
   loaded completely into RAM upfront. Pass `db_load_mode = 0` to restore Foldseek's
   default behavior.
-- `split_memory_limit` (default: `0`): limits the RAM used per prefilter split, in
-  gigabytes (GB), forwarded to Foldseek's `--split-memory-limit` flag. Use `0` for all
-  available system memory, or a positive integer such as `16` or `32` on a memory-limited
-  machine.
 
 ## Scoring Conformers with DeepAccNet
 
