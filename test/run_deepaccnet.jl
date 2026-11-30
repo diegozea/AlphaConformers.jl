@@ -191,89 +191,52 @@ using TestItems
     end
 end
 
-@testitem "run_deepaccnet score-table conversion" begin
-    # Score-table conversion: the DeepAccNet CSV is keyed by the flat symlink stem
-    # `cluster_<N>_<model>`, but `cluster_conformers` matches conformers by their path relative
-    # to the system directory. `_deepaccnet_score_table` rewrites the stem into that relative
-    # `Name`, preserves the `cb-lddt` score, drops unmatched samples, and errors on a missing
-    # required column.
-    # ----------------------------------------------------------------------------------------
-    mktempdir() do data_root
-        system = "sys1"
-        output_dir = joinpath(data_root, system)
-        models =
-            joinpath(output_dir, "cluster_1", "af", "predictions", "sequences", "models")
-        mkpath(models)
-        write(joinpath(models, "m1.pdb"), "")
-        write(joinpath(models, "m2.pdb"), "")
+@testitem "run_deepaccnet output maps back to cluster_conformers conformers" begin
+    using Printf: @sprintf
 
+    # Handoff contract between the two files: `run_deepaccnet` hands DeepAccNet a flat
+    # folder of links named by `_deepaccnet_links`, DeepAccNet writes one row per link, and
+    # `cluster_conformers` must map every row back to the model it came from. The CSV below
+    # is written the way DeepAccNet itself writes it (`DeepAccNet-noPyRosetta.py`, `--csv`):
+    # a tab-separated `sample` / `cb-lddt` header, `sample` = link file name without `.pdb`,
+    # scores printed with four decimals.
+    mktempdir() do data_root
+        system = "7F3T_AlphaConformers"
+        output_dir = joinpath(data_root, system)
+        model_a = "sequences_unrelaxed_rank_001_alphafold2_ptm_model_2_seed_15479.pdb"
+        model_b = "sequences_unrelaxed_rank_002_alphafold2_ptm_model_1_seed_15477.pdb"
+        # The same model file name in two clusters: only the cluster prefix tells them
+        # apart.
+        layout = ["cluster_1" => [model_a, model_b], "cluster_12" => [model_a]]
+        for (cluster, models) in layout
+            dir = joinpath(output_dir, cluster, "af", "predictions", "sequences", "models")
+            mkpath(dir)
+            foreach(model -> write(joinpath(dir, model), ""), models)
+        end
+
+        pairs = AlphaConformers._deepaccnet_links(data_root, system)
+        @test length(pairs) == 3
+
+        # One distinct score per link, keyed by the absolute model path for the check below.
+        expected = Dict{String,Float64}()
         csv_path = joinpath(data_root, "deepaccnet_results.csv")
-        # A third row keyed by a sample with no matching link must be dropped.
-        write(
-            csv_path,
-            "sample,cb-lddt\ncluster_1_m1,0.85\ncluster_1_m2,0.72\ncluster_9_ghost,0.5\n",
-        )
+        open(csv_path, "w") do io
+            println(io, "sample\tcb-lddt")
+            for (i, (link_name, target)) in enumerate(pairs)
+                score = 0.5 + i / 10
+                expected[target] = score
+                println(io, first(splitext(link_name)), "\t", @sprintf("%.4f", score))
+            end
+        end
 
-        table = AlphaConformers._deepaccnet_score_table(output_dir, csv_path)
+        # `cluster_conformers` names conformers through its own discovery step.
+        conformers = AlphaConformers._discover_conformers(output_dir)
+        names = first.(conformers)
+        scored_idx, scores = AlphaConformers._align_scores(csv_path, names)
 
-        @test table.Name == [
-            joinpath("cluster_1", "af", "predictions", "sequences", "models", "m1.pdb"),
-            joinpath("cluster_1", "af", "predictions", "sequences", "models", "m2.pdb"),
-        ]
-        @test table[!, "cb-lddt"] == [0.85, 0.72]
-        @test size(table, 1) == 2
-        @test !any(occursin("ghost"), table.Name)
-    end
-
-    # Real DeepAccNet output is TAB-delimited and uses long production model names. The adapter
-    # must parse that layout (CSV.jl auto-detects the delimiter) and still map the flat stem back
-    # to the relative `Name`, matching the live container path rather than only the toy CSVs.
-    # ----------------------------------------------------------------------------------------
-    mktempdir() do data_root
-        system = "sys_tab"
-        output_dir = joinpath(data_root, system)
-        models =
-            joinpath(output_dir, "cluster_1", "af", "predictions", "sequences", "models")
-        mkpath(models)
-        model1 = "sequences_unrelaxed_rank_001_alphafold2_ptm_model_2_seed_15479.pdb"
-        model2 = "sequences_unrelaxed_rank_002_alphafold2_ptm_model_2_seed_15477.pdb"
-        write(joinpath(models, model1), "")
-        write(joinpath(models, model2), "")
-
-        # Sample stems mirror the flat symlink names DeepAccNet is given: `cluster_<N>_<model>`
-        # without the `.pdb` extension, tab-separated from the score.
-        csv_path = joinpath(data_root, "deepaccnet_results.csv")
-        write(
-            csv_path,
-            "sample\tcb-lddt\n" *
-            "cluster_1_$(first(splitext(model1)))\t0.91\n" *
-            "cluster_1_$(first(splitext(model2)))\t0.64\n",
-        )
-
-        table = AlphaConformers._deepaccnet_score_table(output_dir, csv_path)
-
-        @test table.Name == [
-            joinpath("cluster_1", "af", "predictions", "sequences", "models", model1),
-            joinpath("cluster_1", "af", "predictions", "sequences", "models", model2),
-        ]
-        @test table[!, "cb-lddt"] == [0.91, 0.64]
-    end
-
-    # A missing required column raises a clear error (here the `cb-lddt` score column).
-    # --------------------------------------------------------------------------------
-    mktempdir() do data_root
-        system = "sys2"
-        output_dir = joinpath(data_root, system)
-        models =
-            joinpath(output_dir, "cluster_1", "af", "predictions", "sequences", "models")
-        mkpath(models)
-        write(joinpath(models, "m1.pdb"), "")
-
-        csv_path = joinpath(data_root, "no_score.csv")
-        write(csv_path, "sample\ncluster_1_m1\n")
-        @test_throws ErrorException AlphaConformers._deepaccnet_score_table(
-            output_dir,
-            csv_path,
-        )
+        @test scored_idx == collect(eachindex(names))
+        for (position, score) in zip(scored_idx, scores)
+            @test score ≈ expected[conformers[position][2]]
+        end
     end
 end

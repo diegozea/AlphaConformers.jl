@@ -1065,15 +1065,16 @@ end
         query_struct = joinpath(dir, "1ABC_A.pdb")
         mapping = DataFrames.DataFrame(PDB = String[], CHAIN = String[])
 
-        # Auto-feed: with no explicit score table, the DeepAccNet CSV is converted and
-        # handed to clustering as a relative-path-keyed DataFrame.
+        # Auto-feed: the CSV returned by DeepAccNet is handed to clustering unchanged, the
+        # same input a standalone `cluster_conformers(...; score_table = csv)` call
+        # receives.
         captured = Dict{Symbol,Any}()
         fake_cluster = function (output_dir, ref1, ref2; score_table, kwargs...)
             captured[:score_table] = score_table
             return :clustered
         end
 
-        redirect_stdout(devnull) do
+        result = redirect_stdout(devnull) do
             AlphaConformers._alphaconformers(
                 no_prepare,
                 fake_triage,
@@ -1089,13 +1090,9 @@ end
             )
         end
 
-        table = captured[:score_table]
-        @test table isa DataFrames.DataFrame
-        @test table.Name == [
-            joinpath("cluster_1", "af", "predictions", "sequences", "models", "m1.pdb"),
-            joinpath("cluster_1", "af", "predictions", "sequences", "models", "m2.pdb"),
-        ]
-        @test table[!, "cb-lddt"] == [0.9, 0.6]
+        @test captured[:score_table] == result.deepaccnet_result
+        @test captured[:score_table] ==
+              joinpath(abspath(output_dir), "deepaccnet_results.csv")
     end
 end
 

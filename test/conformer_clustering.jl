@@ -595,6 +595,52 @@ end
         score_col = "cb-lddt",
     )
     @test_throws ErrorException AlphaConformers._align_scores(table, ["zzz"])
+
+    # Two fixed formats are accepted: `Name` holding conformer paths (above), and
+    # DeepAccNet's own output, where `sample` is the flat link name `cluster_<N>_<model>`
+    # without `.pdb`. Samples map back to the conformer paths; rows naming no conformer are
+    # dropped.
+    # --------------------------------------------------------------------------------------
+    models = joinpath("cluster_1", "af", "predictions", "sequences", "models")
+    other = joinpath("cluster_2", "af", "predictions", "sequences", "models")
+    conformers =
+        [joinpath(models, "m1.pdb"), joinpath(models, "m2.pdb"), joinpath(other, "m1.pdb")]
+
+    raw = DataFrames.DataFrame(
+        "sample" => ["cluster_2_m1", "cluster_1_m1", "cluster_9_ghost"],
+        "cb-lddt" => [0.7, 0.85, 0.5],
+    )
+    idx, scores = AlphaConformers._align_scores(raw, conformers)
+    @test idx == [1, 3]
+    @test scores == [0.85, 0.7]
+
+    mktempdir() do dir
+        # The CSV exactly as DeepAccNet writes it: tab separated, `sample` / `cb-lddt`.
+        csv_path = joinpath(dir, "deepaccnet_results.csv")
+        write(csv_path, "sample\tcb-lddt\ncluster_1_m2\t0.6400\ncluster_1_m1\t0.9100\n")
+        idx, scores = AlphaConformers._align_scores(csv_path, conformers)
+        @test idx == [1, 2]
+        @test scores == [0.91, 0.64]
+
+        # A `Name` table keyed by conformer paths also matches when read from a CSV.
+        path_csv = joinpath(dir, "by_path.csv")
+        write(path_csv, "Name,cb-lddt\n$(conformers[3]),0.4\n")
+        @test AlphaConformers._align_scores(path_csv, conformers) == ([3], [0.4])
+
+        # Only those two spellings are read: flat names under `Name`, a `.pdb` suffix on a
+        # sample, a column in another case, or a missing score column all fail clearly.
+        for (name_col, name) in [
+            "Name" => "cluster_1_m1",       # flat DeepAccNet name under `Name`
+            "sample" => "cluster_1_m1.pdb", # `.pdb` suffix on a sample
+            "SAMPLE" => "cluster_1_m1",     # column in another case
+        ]
+            bad = DataFrames.DataFrame(name_col => [name], "cb-lddt" => [0.9])
+            @test_throws ErrorException AlphaConformers._align_scores(bad, conformers)
+        end
+        no_score_csv = joinpath(dir, "no_score.csv")
+        write(no_score_csv, "sample\ncluster_1_m1\n")
+        @test_throws ErrorException AlphaConformers._align_scores(no_score_csv, conformers)
+    end
 end
 
 @testitem "Conformer clustering DeepAccNet score filter" begin
@@ -698,6 +744,68 @@ end
     @test DataFrames.nrow(result.hierarchical) == n_conformers - target_size
     @test Set(result.hierarchical.Name) == survivor_names
     @test all(in(Set(survivors)), result.hierarchical[!, label_col])
+
+    # Reruns in the same folder replace the earlier outputs.
+    # ------------------------------------------------------
+    kmeans_folders(dir) =
+        sort(filter(n -> startswith(n, "kmeans") && isdir(joinpath(dir, n)), readdir(dir)))
+
+    # The unfiltered first pass wrote a folder for every cluster. After the stricter rerun
+    # only the surviving clusters have one, and each membership file agrees with the new
+    # assignments.
+    @test kmeans_folders(result.results_dir) == sort(["kmeans$(lbl)" for lbl in survivors])
+    for lbl in survivors
+        members = CSV.read(
+            joinpath(result.results_dir, "kmeans$(lbl)", "output_cluster_members.csv"),
+            DataFrames.DataFrame,
+        )
+        @test all(==(lbl), members[!, label_col])
+        @test issubset(Set(members.Name), survivor_names)
+    end
+
+    # A rerun that fails on its inputs (a score table matching no conformer, a missing
+    # reference, an unknown `query`) stops before touching the outputs of the last good run.
+    ghost_scores = DataFrames.DataFrame("Name" => ["ghost.pdb"], "cb-lddt" => [1.0])
+    @test_throws ErrorException cluster_conformers(run_dir; score_table = ghost_scores)
+    @test_throws ErrorException cluster_conformers(
+        run_dir,
+        joinpath(run_dir, "missing.pdb"),
+    )
+    @test_throws ErrorException cluster_conformers(
+        run_dir;
+        query = "no_such_conformer",
+        make_plots = false,
+    )
+    @test isfile(joinpath(surv_dir, "surviving.csv"))
+    @test kmeans_folders(result.results_dir) == sort(["kmeans$(lbl)" for lbl in survivors])
+
+    # A rerun without scores drops the earlier `deepaccnet/` folder and restores every
+    # cluster.
+    plain = cluster_conformers(run_dir; make_plots = false)
+    @test !isdir(joinpath(plain.results_dir, "deepaccnet"))
+    @test kmeans_folders(plain.results_dir) ==
+          sort(["kmeans$(lbl)" for lbl in unique(labels)])
+
+    # Standalone call with the CSV exactly as DeepAccNet writes it for `run_deepaccnet`: tab
+    # separated, `sample` = flat link name without `.pdb`. It gives the same cut as the
+    # table keyed by conformer paths.
+    # --------------------------------------------------------------------------------------
+    csv_run = joinpath(_write_fixture(mktempdir(), system), system)
+    deepaccnet_csv = joinpath(csv_run, "deepaccnet", "deepaccnet_results.csv")
+    mkpath(dirname(deepaccnet_csv))
+    open(deepaccnet_csv, "w") do io
+        println(io, "sample\tcb-lddt")
+        for (name, score) in zip(score_table.Name, score_table[!, "cb-lddt"])
+            sample = first(splitext(AlphaConformers._deepaccnet_link_name(name)))
+            println(io, sample, "\t", score)
+        end
+    end
+    csv_result =
+        cluster_conformers(csv_run; score_table = deepaccnet_csv, make_plots = false)
+    @test csv_result.surviving == survivors
+    @test Set(csv_result.hierarchical.Name) == survivor_names
+    # The DeepAccNet output folder sits beside `conformer_clustering/` and is left alone.
+    @test isfile(deepaccnet_csv)
 
     # When the ensemble median score is <= 0.6, the median gate disables filtering and every
     # cluster survives (even though all members score below 0.6).

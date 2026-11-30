@@ -309,6 +309,12 @@ end
 # DeepAccNet score filter
 # -----
 
+# Map each DeepAccNet `sample` (the `_deepaccnet_link_name` of a conformer, without `.pdb`)
+# to its conformer name.
+_deepaccnet_sample_names(names::AbstractVector) = Dict(
+    first(splitext(_deepaccnet_link_name(name))) => name for name in string.(names)
+)
+
 # Align a DeepAccNet score table to the discovered conformer names.
 #
 # `score_table` is either a `DataFrame` or a path to a CSV read with `CSV.read`. It must hold a
@@ -317,6 +323,7 @@ end
 # conformers. Returns `(scored_idx, scores)`, where `scored_idx` are the positions in `names` that
 # have a score (in `names` order) and `scores` the matching score values. Raises an error if a
 # required column is missing or if no conformer matches at all.
+# A DeepAccNet `sample` column (as `run_deepaccnet` writes it) can replace `Name`.
 function _align_scores(
     score_table,
     names::AbstractVector;
@@ -326,21 +333,33 @@ function _align_scores(
         score_table isa DataFrames.AbstractDataFrame ? score_table :
         CSV.read(score_table, DataFrames.DataFrame)
 
-    hasproperty(table, :Name) || error("score table is missing a `Name` column")
     hasproperty(table, Symbol(score_col)) ||
         error("score table is missing the score column `$score_col`")
+    if hasproperty(table, :Name)
+        score_names = string.(table.Name)
+    elseif hasproperty(table, :sample)
+        sample_names = _deepaccnet_sample_names(names)
+        score_names =
+            [get(sample_names, string(sample), missing) for sample in table.sample]
+    else
+        error(
+            "score table needs a `Name` column (conformer paths) or a `sample` column " *
+            "(DeepAccNet output)",
+        )
+    end
 
     conformers =
         DataFrames.DataFrame(_position = collect(eachindex(names)), Name = string.(names))
     scores_by_name = DataFrames.DataFrame(
-        Name = string.(table.Name),
+        Name = score_names,
         _score = Float64.(table[!, score_col]),
     )
+    DataFrames.dropmissing!(scores_by_name, :Name)
     matched = DataFrames.innerjoin(conformers, scores_by_name; on = :Name)
     sort!(matched, :_position)   # keep the `names` order the join does not guarantee
 
     isempty(matched) &&
-        error("score table matched none of the conformers by `Name`; check the score table")
+        error("score table matched no conformer by `Name` or `sample`; check the table")
     return matched._position, matched._score
 end
 
@@ -635,7 +654,7 @@ supplied.
 - `score_table`: Optional DeepAccNet score table, either a `DataFrame` or a path to a CSV. When
   supplied, the score filter runs; when `nothing` (the default) the filter is skipped. Must hold
   a `Name` column matching the conformers and the `score_col` score column. Conformers absent
-  from the table are dropped from the filter.
+  from the table are dropped from the filter. The CSV from `run_deepaccnet` works as is.
 - `score_threshold::Float64`: Per-conformer DeepAccNet score cutoff in `0.0..1.0`. Conformers
   scoring strictly below `score_threshold` count as removed when the median gate passes.
   Defaults to `0.6`.
@@ -697,7 +716,7 @@ deepaccnet_dir, surviving, hierarchical, cluster_dirs, figures)`:
    shared by all conformers via sequence alignment.
 3. Superimpose every conformer onto the first and run seeded KMeans (up to 30 clusters,
    clamped to the conformer count for small ensembles).
-4. Compute the mean intra-cluster RMSD to each cluster centroid and write
+4. Clear earlier results, compute the mean intra-cluster RMSD to each centroid and write
    `aligned_clustering_results.csv` and `aligned_cluster_rmsd.csv` at `output_dir/conformer_clustering/`.
 5. With one or two references, read each reference file, compute the sequence-aware
    RMSD from every conformer to each reference, assign each reference to the cluster with the
@@ -753,11 +772,21 @@ function cluster_conformers(
 
     # Number of references supplied (0, 1 or 2); either positional may be given on its own.
     ref_mode = _reference_mode(ref1_normalized, ref2_normalized)
+    for path in (ref1_normalized, ref2_normalized)
+        path === nothing || isfile(path) || error("reference file not found: '$path'")
+    end
 
     # Discover the ensemble's conformers and read their CA-only residues.
     conformers = _discover_conformers(output_dir; method = method)
     names = first.(conformers)
     conformer_residues = [_read_ca_residues(path) for (_name, path) in conformers]
+
+    # Inputs below are checked before any output is deleted or written.
+    scored_idx = Int[]
+    scores = Float64[]
+    if score_table !== nothing
+        scored_idx, scores = _align_scores(score_table, names; score_col = _SCORE_COL)
+    end
 
     # clamp to conformer count so small ensembles work without user intervention
     kmeans_k = min(_KMEANS_K, length(conformers))
@@ -772,10 +801,27 @@ function cluster_conformers(
     labels = _kmeans_cluster(features, kmeans_k; seed = _SEED)
     rmsd = _intra_cluster_rmsd(features, labels, n_atoms)
 
+    refs = Tuple{String,String,Vector{Float64}}[]
+    for (label, path) in zip(ref_labels, (ref1_normalized, ref2_normalized))
+        path === nothing && continue
+        rmsds = _reference_rmsds(_read_ca_residues(path), conformer_residues)
+        push!(refs, (String(label), path, rmsds))
+    end
+
+    query_cluster = nothing
+    cluster_ids = Int[]
+    inter_rmsd = zeros(0, 0)
+    if query !== nothing
+        cluster_ids, inter_rmsd = _cluster_centroid_rmsd(features, labels, n_atoms)
+        query_cluster = _resolve_query_cluster(query, names, labels, conformer_residues)
+    end
+
     # Results are written into a `conformer_clustering/` subfolder of the run folder, so they stay
     # separate from the input `cluster_*/` predictions: the flat tables and figures here, alongside
     # the per-cluster `kmeans<C>/` folders and the optional `deepaccnet/` folder.
+    # It is emptied first, so a rerun leaves no outputs from an earlier run.
     results_dir = joinpath(output_dir, "conformer_clustering")
+    rm(results_dir; recursive = true, force = true)
     mkpath(results_dir)
     clustering, cluster_rmsd =
         _write_kmeans_tables(results_dir, names, labels, kmeans_k, rmsd)
@@ -789,14 +835,6 @@ function cluster_conformers(
     rmsd_ref2 = Float64[]
     present_labels = String[]
     if ref_mode > 0
-        refs = Tuple{String,String,Vector{Float64}}[]
-        for (label, path) in zip(ref_labels, (ref1_normalized, ref2_normalized))
-            path === nothing && continue
-            isfile(path) || error("reference file not found: '$path'")
-            rmsds = _reference_rmsds(_read_ca_residues(path), conformer_residues)
-            push!(refs, (String(label), path, rmsds))
-        end
-
         reference_rmsd, reference_clusters =
             _write_reference_tables(results_dir, names, labels, refs)
         present_labels = [r[1] for r in refs]
@@ -812,11 +850,8 @@ function cluster_conformers(
     # table is given. Reference-free: it needs scores only.
     deepaccnet_dir = nothing
     surviving = nothing
-    scored_idx = Int[]
-    scores = Float64[]
     if score_table !== nothing
         deepaccnet_dir = joinpath(results_dir, "deepaccnet")
-        scored_idx, scores = _align_scores(score_table, names; score_col = _SCORE_COL)
         surviving = _write_surviving_table(
             deepaccnet_dir,
             names[scored_idx],
@@ -880,13 +915,7 @@ function cluster_conformers(
     # covers every occupied cluster. For the defaulted reference query the cluster is that
     # reference's already-computed assigned cluster (row 1 of `reference_clusters`), avoiding a
     # second RMSD pass.
-    query_cluster = nothing
-    cluster_ids = Int[]
-    inter_rmsd = zeros(0, 0)
-    if query !== nothing
-        cluster_ids, inter_rmsd = _cluster_centroid_rmsd(features, labels, n_atoms)
-        query_cluster = _resolve_query_cluster(query, names, labels, conformer_residues)
-    elseif ref_mode > 0
+    if query === nothing && ref_mode > 0
         cluster_ids, inter_rmsd = _cluster_centroid_rmsd(features, labels, n_atoms)
         query_cluster = reference_clusters.Cluster[1]
     end

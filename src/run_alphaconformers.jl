@@ -843,15 +843,12 @@ function _alphaconformers(
                 _run_deepaccnet_function(output_dir, deepaccnet_sif; n_threads)
         end
 
-        effective =
-            deepaccnet_result !== nothing ?
-            _deepaccnet_score_table(output_dir, deepaccnet_result) : nothing
         cluster_result = _cluster_conformers_function(
             output_dir,
             ref1,
             ref2;
             method = folder_af2_result,
-            score_table = effective,
+            score_table = deepaccnet_result,
             score_threshold,
             median_gate,
             surviving_frac,
