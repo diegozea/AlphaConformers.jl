@@ -360,7 +360,9 @@ agglomerative cut 1.0 Å, average linkage, seed 42) are fixed defaults.
 
 When running `alphaconformers(...)`, DeepAccNet output (`deepaccnet_results.csv`)
 is passed into Stage 2 automatically. When calling `cluster_conformers` standalone,
-pass it via `score_table` to enable the Stage 2 score filter:
+pass the CSV returned by `run_deepaccnet` via `score_table`, as is, to enable the
+Stage 2 score filter. A table whose `Name` column holds conformer paths relative to
+the run folder also works:
 
 - **`score_threshold`** (default: `0.6`, range `0.0..1.0`): per-conformer score cutoff;
   conformers scoring strictly below `score_threshold` count as removed when the median
@@ -373,7 +375,8 @@ pass it via `score_table` to enable the Stage 2 score filter:
   cluster's members allowed below `score_threshold` for that cluster to survive.
 
 ```julia
-cluster_conformers("/data/alphaconformers/1AKZ_A", "refs/1AKZ_A.pdb", "refs/1SSP_E.pdb"; score_table = "deepaccnet_results.csv")
+csv = run_deepaccnet("/data/alphaconformers/1AKZ_A", sif_path)
+cluster_conformers("/data/alphaconformers/1AKZ_A", "refs/1AKZ_A.pdb", "refs/1SSP_E.pdb"; score_table = csv)
 ```
 
 #### Query path
@@ -407,7 +410,7 @@ cluster_conformers("/data/alphaconformers/1AKZ_A", "refs/1AKZ_A.pdb", "refs/1SSP
 #### Output structure
 
 The clustering results are written into a `conformer_clustering/` subfolder of the
-run folder, so they stay separate from the input `cluster_*/` predictions:
+run folder, so they stay separate from the input `cluster_*/` predictions.
 
 ```text
 /data/alphaconformers/1AKZ_A/            # the run folder you pass in
