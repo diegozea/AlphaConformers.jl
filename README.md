@@ -379,11 +379,8 @@ Downloads.download(
 )
 ```
 
-If your system uses Singularity instead of Apptainer, add the runtime keyword:
-
-```julia
-container_runtime = "singularity"
-```
+The default ColabFold runner (`run_alphafold`) calls `apptainer` directly, so
+`apptainer` must be available on your system.
 
 Prediction uses the default `structure_predictor = run_alphafold`. That predictor
 expects two positional arguments before the semicolon: `sif_path` and `cache_dir`.
