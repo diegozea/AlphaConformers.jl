@@ -190,3 +190,53 @@ using TestItems
         )
     end
 end
+
+@testitem "run_deepaccnet output maps back to cluster_conformers conformers" begin
+    using Printf: @sprintf
+
+    # Handoff contract between the two files: `run_deepaccnet` hands DeepAccNet a flat
+    # folder of links named by `_deepaccnet_links`, DeepAccNet writes one row per link, and
+    # `cluster_conformers` must map every row back to the model it came from. The CSV below
+    # is written the way DeepAccNet itself writes it (`DeepAccNet-noPyRosetta.py`, `--csv`):
+    # a tab-separated `sample` / `cb-lddt` header, `sample` = link file name without `.pdb`,
+    # scores printed with four decimals.
+    mktempdir() do data_root
+        system = "7F3T_AlphaConformers"
+        output_dir = joinpath(data_root, system)
+        model_a = "sequences_unrelaxed_rank_001_alphafold2_ptm_model_2_seed_15479.pdb"
+        model_b = "sequences_unrelaxed_rank_002_alphafold2_ptm_model_1_seed_15477.pdb"
+        # The same model file name in two clusters: only the cluster prefix tells them
+        # apart.
+        layout = ["cluster_1" => [model_a, model_b], "cluster_12" => [model_a]]
+        for (cluster, models) in layout
+            dir = joinpath(output_dir, cluster, "af", "predictions", "sequences", "models")
+            mkpath(dir)
+            foreach(model -> write(joinpath(dir, model), ""), models)
+        end
+
+        pairs = AlphaConformers._deepaccnet_links(data_root, system)
+        @test length(pairs) == 3
+
+        # One distinct score per link, keyed by the absolute model path for the check below.
+        expected = Dict{String,Float64}()
+        csv_path = joinpath(data_root, "deepaccnet_results.csv")
+        open(csv_path, "w") do io
+            println(io, "sample\tcb-lddt")
+            for (i, (link_name, target)) in enumerate(pairs)
+                score = 0.5 + i / 10
+                expected[target] = score
+                println(io, first(splitext(link_name)), "\t", @sprintf("%.4f", score))
+            end
+        end
+
+        # `cluster_conformers` names conformers through its own discovery step.
+        conformers = AlphaConformers._discover_conformers(output_dir)
+        names = first.(conformers)
+        scored_idx, scores = AlphaConformers._align_scores(csv_path, names)
+
+        @test scored_idx == collect(eachindex(names))
+        for (position, score) in zip(scored_idx, scores)
+            @test score ≈ expected[conformers[position][2]]
+        end
+    end
+end

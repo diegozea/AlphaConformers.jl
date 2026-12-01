@@ -47,6 +47,14 @@ function _discover_deepaccnet_predictions(data_root::AbstractString, system::Abs
     return found
 end
 
+# Flat link name for a model path relative to the system folder:
+# `cluster_<N>/.../<model>.pdb` -> `cluster_<N>_<model>.pdb`. Also used by the score reader
+# in `cluster_conformers`.
+function _deepaccnet_link_name(rel::AbstractString)
+    parts = splitpath(rel)
+    return "$(first(parts))_$(last(parts))"
+end
+
 """
     _deepaccnet_links(data_root, system) -> Vector{Tuple{String,String}}
 
@@ -77,7 +85,7 @@ function _deepaccnet_links(data_root::AbstractString, system::AbstractString)
         fname = parts[end]
         endswith(lowercase(fname), ".pdb") || continue
         push!(inners, parts[2])
-        push!(pairs, ("$(parts[1])_$(fname)", target))
+        push!(pairs, (_deepaccnet_link_name(rel), target))
     end
 
     if length(inners) > 1
