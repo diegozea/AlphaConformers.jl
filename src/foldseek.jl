@@ -129,7 +129,7 @@ function run_foldseek(
     format_output::String = "query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,prob",
     db_load_mode::Integer = 2,
 )
-    db_load_mode in 0:3 ||
+    (db_load_mode isa Bool || !(db_load_mode in 0:3)) &&
         throw(ArgumentError("db_load_mode must be 0, 1, 2 or 3 (got $db_load_mode)."))
     pdb_file = abspath(pdb_file)
     out_folder = abspath(out_folder)
