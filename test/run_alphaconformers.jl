@@ -681,6 +681,17 @@ end
         end
         @test occursin("`databases` is required when running `prepare_inputs`", msg)
 
+        msg = argument_error_message() do
+            AlphaConformers.prepare_inputs(
+                query_struct,
+                pdb_folder,
+                output_dir;
+                databases = joinpath(dir, "pdb_db"),
+                db_load_mode = 4,
+            )
+        end
+        @test occursin("db_load_mode must be 0, 1, 2 or 3 (got 4)", msg)
+
         prepare_called = Ref(false)
         fail_if_prepare_runs = function (args...; kwargs...)
             prepare_called[] = true
