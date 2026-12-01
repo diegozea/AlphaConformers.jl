@@ -294,7 +294,7 @@ end
         previous = joinpath(dir, "fake_db_results", "previous_run.txt")
         mkpath(dirname(previous))
         write(previous, "earlier results")
-        for db in (fake_db, [fake_db]), mode in (-1, 4)
+        for db in (fake_db, [fake_db]), mode in (-1, 4, true, false)
             @test_throws ArgumentError run_foldseek(
                 pdb_file,
                 1,
