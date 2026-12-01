@@ -1,6 +1,7 @@
 # AlphaConformers
 
 [![bioRxiv](https://img.shields.io/badge/bioRxiv-10.64898%2F2026.08.18.745512-b31b1b.svg)](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v1)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24720643.svg)](https://doi.org/10.5281/zenodo.24720643)
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://diegozea.github.io/AlphaConformers.jl/stable/)
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://diegozea.github.io/AlphaConformers.jl/dev/)
 [![Build Status](https://github.com/diegozea/AlphaConformers.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/diegozea/AlphaConformers.jl/actions/workflows/CI.yml?query=branch%3Amain)
