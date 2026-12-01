@@ -104,6 +104,7 @@ FOLDSEEK_DBS = [
 
 COLABFOLD_SIF = "containers/colabfold-1.5.5-cuda12.2.2.sif"
 COLABFOLD_CACHE_DIR = "cache/colabfold"
+DEEPACCNET_SIF = "containers/deepaccnet.sif"
 
 # Function to run the full pipeline
 alphaconformers(
@@ -116,6 +117,7 @@ alphaconformers(
     n_threads = 16,
     evalue_cutoff = 1e-5,
     cutoff = 1.0,
+    deepaccnet_sif = DEEPACCNET_SIF,
 )
 ```
 
@@ -199,12 +201,33 @@ alphaconformers(;
     triage = true,
     sifts_uniprot_mapping,
     foldseek_results_folder = joinpath(OUTPUT_DIR, "fullpdb_results"),
+    deepaccnet_sif = DEEPACCNET_SIF,
 )
 ```
 --> If `FOLDSEEK_DB_PATH` uses several databases, AlphaConformers chooses the unique database whose name contains
 `pdb`, ignoring case. If it cannot choose one, it stops before running Foldseek and asks for `foldseek_results_folder`. 
 
+### Foldseek Memory Options
+
+During data preparation, `alphaconformers`, `prepare_inputs`, and `run_foldseek` accept
+an optional keyword to control how much RAM Foldseek uses:
+
+- `db_load_mode` (default: `2`): controls how Foldseek loads the target database
+  (`0` = auto, `1` = fread, `2` = mmap, `3` = mmap+touch).
+  **Note:** Foldseek's own default is `0` (auto), not `2`. AlphaConformers uses `2`
+  (mmap) by default so large databases are read from disk only as needed instead of being
+  loaded completely into RAM upfront. Pass `db_load_mode = 0` to restore Foldseek's
+  default behavior.
+
 ## Scoring Conformers with DeepAccNet
+
+When you call `alphaconformers(...)` with `triage = true` (the default), the conformer analysis will occur in two steps:
+
+1. **DeepAccNet scoring (`run_deepaccnet`)**: optional, runs only if you pass
+   `deepaccnet_sif`.
+2. **Conformer clustering (`cluster_conformers`)**: always runs. If step 1 ran, its
+   scores are passed automatically into the clustering score filter; otherwise clustering
+   runs without a score filter.
 
 `run_deepaccnet` scores the predicted conformers in one AlphaConformers output
 directory. It runs the DeepAccNet Apptainer/Singularity image and writes a CSV
@@ -272,11 +295,25 @@ Clustering notes:
 - **Defaults**: clustering parameters (`K = 30`, agglomerative cut `1.0 Å`,
   average linkage, seed `42`) are fixed defaults.
 
-To run the optional DeepAccNet score filter (Stage 2), pass a score table - a
-`DataFrame` or a path to a CSV with a `Name` column and the score column:
+When running `alphaconformers(...)`, DeepAccNet output (`deepaccnet_results.csv`)
+is passed into Stage 2 automatically. When calling `cluster_conformers` standalone,
+pass the CSV returned by `run_deepaccnet` via `score_table`, as is, to enable the
+Stage 2 score filter. A table whose `Name` column holds conformer paths relative to
+the run folder also works:
+
+- **`score_threshold`** (default: `0.6`, range `0.0..1.0`): per-conformer score cutoff;
+  conformers scoring strictly below `score_threshold` count as removed when the median
+  gate passes.
+- **`median_gate`** (default: `score_threshold`, range `0.0..1.0` or `-Inf`): ensemble
+  median score gate. Filtering runs only when `median(scores) > median_gate`; otherwise
+  no filtering is applied and all clusters survive (set to `-Inf` to filter
+  unconditionally).
+- **`surviving_frac`** (default: `60.0`, range `0.0..100.0`): maximum percentage of a
+  cluster's members allowed below `score_threshold` for that cluster to survive.
 
 ```julia
-cluster_conformers("/data/alphaconformers/1AKZ_A", "refs/1AKZ_A.pdb", "refs/1SSP_E.pdb"; score_table = "deepaccnet_results.csv")
+csv = run_deepaccnet("/data/alphaconformers/1AKZ_A", sif_path)
+cluster_conformers("/data/alphaconformers/1AKZ_A", "refs/1AKZ_A.pdb", "refs/1SSP_E.pdb"; score_table = csv)
 ```
 
 ### Query path
@@ -333,7 +370,7 @@ run folder, so they stay separate from the input `cluster_*/` predictions:
     |   `-- minicluster_graph.png        # skipped if the cluster has a single sub-cluster
     |
     `-- deepaccnet/                      # only when a score table is supplied
-        |-- surviving/surviving.csv      # Name, KMeans_K<k>  (the configured 25%/75% cut)
+        |-- surviving/surviving.csv      # Name, KMeans_K<k>  (0.6 cutoff if median > 0.6, frac 60%)
         |-- rmsd_scatter_by_score.png
         `-- kmeans_deepaccnet_filtered.png
 ```
