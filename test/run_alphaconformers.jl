@@ -182,6 +182,7 @@ end
                         triage = combination.triage,
                         structure_predictor = fake_predictor,
                         databases = ["foldseek_db"],
+                        db_load_mode = 1,
                         sifts_uniprot_mapping = mapping,
                         folder_af2_result = "custom_af",
                         deepaccnet_sif = "image.sif",
@@ -201,6 +202,7 @@ end
                         triage = combination.triage,
                         structure_predictor = fake_predictor,
                         databases = ["foldseek_db"],
+                        db_load_mode = 1,
                         sifts_uniprot_mapping = mapping,
                         folder_af2_result = "custom_af",
                         deepaccnet_sif = "image.sif",
@@ -227,6 +229,8 @@ end
                 @test calls[:prepare].pdb_folder == abspath(pdb_folder)
                 @test calls[:prepare].output_dir == abspath(output_dir)
                 @test calls[:prepare].kwargs[:databases] == ["foldseek_db"]
+                # The Foldseek memory keyword must reach preparation unchanged.
+                @test calls[:prepare].kwargs[:db_load_mode] == 1
                 @test calls[:prepare].kwargs[:sifts_uniprot_mapping] === mapping
                 @test !haskey(calls[:prepare].kwargs, :predictor_keyword)
             end
@@ -676,6 +680,17 @@ end
             AlphaConformers.prepare_inputs(query_struct, pdb_folder, output_dir)
         end
         @test occursin("`databases` is required when running `prepare_inputs`", msg)
+
+        msg = argument_error_message() do
+            AlphaConformers.prepare_inputs(
+                query_struct,
+                pdb_folder,
+                output_dir;
+                databases = joinpath(dir, "pdb_db"),
+                db_load_mode = 4,
+            )
+        end
+        @test occursin("db_load_mode must be 0, 1, 2 or 3 (got 4)", msg)
 
         prepare_called = Ref(false)
         fail_if_prepare_runs = function (args...; kwargs...)

@@ -446,6 +446,9 @@ a set of PDB codes and chains that are not currently included in the results.
     This function first extracts UniProt accession numbers from `search_results`, 
     then identifies new PDB codes and chains associated with these accessions, 
     and returns these new targets.
+
+The keyword `db_load_mode` (default `2`) is passed to the Foldseek search, as in
+`run_foldseek`.
 """
 function get_unknown_conformations(
     search_results::DataFrames.DataFrame,
@@ -453,7 +456,8 @@ function get_unknown_conformations(
     pdb_folder::String,
     out_folder,
     input_pdb,
-    n_threads,
+    n_threads;
+    db_load_mode::Integer = 2,
 )
     pdb_folder = abspath(pdb_folder)
     out_folder = abspath(out_folder)
@@ -549,6 +553,7 @@ function get_unknown_conformations(
         target_db;
         out_folder = out_folder,
         filtrage = false,
+        db_load_mode = db_load_mode,
     )
     for item in output
         push!(output_vector, item.table_file)  # Add to the vector.
@@ -567,7 +572,8 @@ Expands `search_results` in place by adding new protein conformations identified
 related to the proteins in `search_results`. It utilizes `list_known_conformations`
 to find these new conformations and appends them to the `search_results`. It return 
 a tuple with a Dict from the protein targets' identifiers to UniProt accession and the
-updated `search_results` table.
+updated `search_results` table. The keyword `db_load_mode` (default `2`) is passed to the
+Foldseek search, as in `run_foldseek`.
 """
 function add_known_conformations!(
     search_results::DataFrames.DataFrame,
@@ -575,7 +581,8 @@ function add_known_conformations!(
     pdb_folder::String,
     out_folder::String,
     input_pdb,
-    n_threads,
+    n_threads;
+    db_load_mode::Integer = 2,
 )
     new_target_result = get_unknown_conformations(
         search_results,
@@ -583,7 +590,8 @@ function add_known_conformations!(
         pdb_folder,
         out_folder,
         input_pdb,
-        n_threads,
+        n_threads;
+        db_load_mode,
     )
     if new_target_result !== nothing
         append!(search_results, new_target_result, cols = :union)
