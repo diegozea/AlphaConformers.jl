@@ -1,6 +1,6 @@
 # AlphaConformers
 
-[![bioRxiv](https://img.shields.io/badge/bioRxiv-10.64898%2F2026.08.18.745512-b31b1b.svg)](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v1)
+[![bioRxiv](https://img.shields.io/badge/bioRxiv-10.64898%2F2026.08.18.745512v2-b31b1b.svg)](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v2)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24720643.svg)](https://doi.org/10.5281/zenodo.24720643)
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://diegozea.github.io/AlphaConformers.jl/stable/)
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://diegozea.github.io/AlphaConformers.jl/dev/)
@@ -82,7 +82,7 @@ AlphaConformers builds inputs for structure prediction tools in several steps:
 6. It can optionally run ColabFold, AlphaFold3, or Boltz2 through helper
    functions --> path to .sif image : `COLABFOLD_SIF` and to cache directory `COLABFOLD_CACHE_DIR` where ColabFold looks for its model weights and cache files
 
-More details on each step are in the [preprint](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v1).
+More details on each step are in the [preprint](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v2).
 
 ## Quick Start
 
@@ -505,14 +505,14 @@ If you use AlphaConformers, please cite:
 
 ```bibtex
 @article{Daniel2026.08.18.745512,
-  author       = {Daniel, Julie and Vitoriano De Queiroz Lira, Lucas and Zea, Diego Javier},
-  title        = {AlphaConformers: Structure-guided sampling enables prediction of multiple protein conformations},
+  author       = {Daniel, Julie Liliane and Vitoriano De Queiroz Lira, Lucas and Zea, Diego Javier},
+  title        = {Structure-guided sampling with AlphaConformers for multiple protein conformation prediction},
   elocation-id = {2026.08.18.745512},
   year         = {2026},
   doi          = {10.64898/2026.08.18.745512},
   publisher    = {Cold Spring Harbor Laboratory},
-  URL          = {https://www.biorxiv.org/content/early/2026/08/18/2026.08.18.745512},
-  eprint       = {https://www.biorxiv.org/content/early/2026/08/18/2026.08.18.745512.full.pdf},
+  URL          = {https://www.biorxiv.org/content/early/2026/12/03/2026.08.18.745512},
+  eprint       = {https://www.biorxiv.org/content/early/2026/12/03/2026.08.18.745512.full.pdf},
   journal      = {bioRxiv}
 }
 ```
