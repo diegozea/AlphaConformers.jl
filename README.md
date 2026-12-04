@@ -501,7 +501,7 @@ in `docs/src/`.
 
 ## Citation
 
-If you use AlphaConformers, please cite [version 2 of the bioRxiv preprint](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v2). [Download the manuscript PDF from HAL](https://hal.science/hal-05720865v2/file/Manuscript_full.pdf).
+If you use AlphaConformers, please cite [version 2 of the bioRxiv preprint](https://www.biorxiv.org/content/10.64898/2026.08.18.745512v2).
 
 ```bibtex
 @article{Daniel2026.08.18.745512,
